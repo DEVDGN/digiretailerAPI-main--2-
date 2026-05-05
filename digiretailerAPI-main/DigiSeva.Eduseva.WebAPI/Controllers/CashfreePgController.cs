@@ -1,4 +1,4 @@
-﻿using DigiSeva.Eduseva.WebAPI.Filters;
+using DigiSeva.Eduseva.WebAPI.Filters;
 using DigiSeva.Payment.Api.Models.PG;
 using DigiSeva.Payment.Api.Models.PG.Cashfree;
 using DigiSeva.Payment.Api.Services.Interfaces.PG;
@@ -48,9 +48,9 @@ namespace DigiSeva.Eduseva.WebAPI.Controllers
             try
             {
                 WriteLogToFile("CashfreePgController-TxnNotify-Start", JsonConvert.SerializeObject(request));
-                await _cashfreeFtPgService.TxnNotify(request);
-                WriteLogToFile("CashfreePgController-TxnNotify-End", "Completed");
-                return Ok();
+                var result = await _cashfreeFtPgService.TxnNotify(request);
+                WriteLogToFile("CashfreePgController-TxnNotify-End", JsonConvert.SerializeObject(result));
+                return Ok(result);
             }
             catch (Exception ex)
             {

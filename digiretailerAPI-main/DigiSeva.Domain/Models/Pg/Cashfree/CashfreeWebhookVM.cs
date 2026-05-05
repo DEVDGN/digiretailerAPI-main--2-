@@ -263,5 +263,8 @@ namespace DigiSeva.Domain.Models.Pg.Cashfree
 
         [JsonProperty("mobile")]
         public string? Mobile { get; set; }
+
+        [JsonProperty("verification_name")]
+        public string? VerificationName { get; set; }
     }
 }

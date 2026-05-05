@@ -242,8 +242,13 @@ namespace DigiSeva.Application.Services.Pg
             }
         }
 
-        public async Task TxnNotify(CashfreeWebhookVM txnDetails)
+        public async Task<TxnNotifyResponse> TxnNotify(CashfreeWebhookVM txnDetails)
         {
+            var response = new TxnNotifyResponse
+            {
+                Payment = txnDetails.Data
+            };
+
             //-----------Validate Topup details--------------
             var topRequest = new PartnerTopupFilterRequest
             {
@@ -276,21 +281,24 @@ namespace DigiSeva.Application.Services.Pg
 
                     string bankString = string.Empty;
 
-                    if (txnDetails.Data.Payment.PaymentMethod.Card.CardSubType == "B" || txnDetails.Data.Payment.PaymentMethod.Card.CardSubType == "C")
+                    if (txnDetails.Data.Payment.PaymentMethod.Card != null)
                     {
-                        bankString = txnDetails.Data.Payment.PaymentMethod.Card.CardBankName + "/" + "Corporate " + txnDetails.Data.Payment.PaymentMethod.Card.CardNetwork + "/" + txnDetails.Data.Payment.PaymentMethod.Card.CardType;
-                    }
-                    else
-                    {
-                        bankString = txnDetails.Data.Payment.PaymentMethod.Card.CardBankName + "/" + txnDetails.Data.Payment.PaymentMethod.Card.CardNetwork + "/" + txnDetails.Data.Payment.PaymentMethod.Card.CardType;
+                        if (txnDetails.Data.Payment.PaymentMethod.Card.CardSubType == "B" || txnDetails.Data.Payment.PaymentMethod.Card.CardSubType == "C")
+                        {
+                            bankString = txnDetails.Data.Payment.PaymentMethod.Card.CardBankName + "/" + "Corporate " + txnDetails.Data.Payment.PaymentMethod.Card.CardNetwork + "/" + txnDetails.Data.Payment.PaymentMethod.Card.CardType;
+                        }
+                        else
+                        {
+                            bankString = txnDetails.Data.Payment.PaymentMethod.Card.CardBankName + "/" + txnDetails.Data.Payment.PaymentMethod.Card.CardNetwork + "/" + txnDetails.Data.Payment.PaymentMethod.Card.CardType;
+                        }
                     }
 
                     var partnerTopupAutoUpdateModel = new PartnerTopupAutoUpdateModel()
                     {
                         TopupId = topupDetails.TopupId,
                         Amount = topupDetails.Amount,
-                        TopupMode ,= 5,
-                        BeneAccount = txnDetails.Data.Payment.PaymentMethod.Card.CardNumber,
+                        TopupMode = 5,
+                        BeneAccount = txnDetails.Data.Payment.PaymentMethod.Card?.CardNumber ?? "",
                         DepositeBank = "",
                         TranRef = Convert.ToString(txnDetails.Data.Payment.CfPaymentId),
                         BankTxnNo = txnDetails.Data.Payment.BankReference,
@@ -303,16 +311,42 @@ namespace DigiSeva.Application.Services.Pg
                     };
 
                     await _partnerTopupRepo.PartnerTopupAutoUpdate(partnerTopupAutoUpdateModel);
+
+                    // Call Digilocker if payment is success
+                    if (txnStatus == CashfreeTxnStatus.SUCCESS)
+                    {
+                        try
+                        {
+                            var digilockerRequest = new CreateDigilockerUrlRequest
+                            {
+                                CustomerId = txnDetails.Data.CustomerDetails?.CustomerId,
+                                Mobile = txnDetails.Data.CustomerDetails?.CustomerPhone,
+                                VerificationName = txnDetails.Data.CustomerDetails?.CustomerName // Verification of sender
+                            };
+
+                            response.DigiLocker = await CreateDigilockerUrl(digilockerRequest);
+                            response.Message = "Payment successful and DigiLocker URL generated.";
+                        }
+                        catch (Exception ex)
+                        {
+                            Globals.LogError($"Error creating Digilocker URL: {ex.Message}", "CashfreePgService", "TxnNotify", _appConfig.APILogFileName);
+                            response.Message = "Payment successful but DigiLocker URL generation failed.";
+                        }
+                    }
                 }
                 else
                 {
                     Globals.LogError($"Requested Amount - {txnDetails.Data.Order.OrderAmount} doesn't match with Topup-{topupDetails.TopupId}", "CashfreePgService", "TxnNotify", _appConfig.APILogFileName);
+                    response.Message = "Amount mismatch.";
                 }
             }
             else
             {
                 Globals.LogError($"Requested order - {txnDetails.Data.Order.OrderId} doesn't exist", "CashfreePgService", "TxnNotify", _appConfig.APILogFileName);
+                response.Message = "Order not found.";
             }
+
+            return response;
         }
 
         public async Task PaymentStausCheckCashFreeAsync()
